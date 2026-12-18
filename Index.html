@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VR Starter-v2 - Baseline 4 - Anchor Regrip</title>
+<title>VR Starter-v2 - Baseline 5 - Combat Framework</title>
 <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
 
 <style>
@@ -185,10 +185,7 @@ AFRAME.registerComponent('training-v4', {
       this.axes.turn = event.detail.x;
     });
 
-    this.left.addEventListener('xbuttondown', () => {
-      this.mode = this.mode === 'smooth' ? 'snap' : 'smooth';
-      this.snapReady = false;
-    });
+    // B5: smooth/snap turning moved to the pause menu (TURN button).
 
     this.right.addEventListener('abuttondown', () => {
       if (this.inVR()) this.jump();
@@ -454,6 +451,8 @@ AFRAME.registerComponent('training-v4', {
   desktopPunch: function () {
     const cutter = this.el.components['plasma-cutter'];
     if (cutter && cutter.active) { cutter.desktopSwing(); return; }
+    const cbt = this.el.components['combat-system'];
+    if (cbt && cbt.on) { cbt.m1Desktop(); return; }
     const now = performance.now();
 
     if (now < this.nextClick) return;
@@ -950,6 +949,7 @@ AFRAME.registerComponent('training-v4', {
       const cutter = this.el.components['plasma-cutter'];
       const climbingHand = climbing && climbing.hands.find(candidate => candidate.el === hand.el);
       if (!vr || !hand.connected || (climbingHand && climbingHand.grabbing) ||
+          (this.el.components['combat-system'] && this.el.components['combat-system'].on) ||
           (cutter && cutter.blocksFist(hand.el))) {
         hand.ready = false;
         return;
@@ -1005,7 +1005,7 @@ AFRAME.registerComponent('training-v4', {
           : 'READY';
 
     const status =
-      'STARTER-v2 B4 | ' +
+      'STARTER-v2 B5 | ' +
       (vr ? 'VR' : 'DESKTOP') + '\n' +
       'Stamina ' +
       Math.ceil(this.stamina) +
@@ -1901,6 +1901,8 @@ AFRAME.registerComponent('ability-test', {
 
   throwKnife: function () {
     if (document.hidden) return;
+    const cbt = this.el.components['combat-system'];
+    if (cbt && cbt.on) return;
     const vr = this.el.is('vr-mode');
     if (vr) {
       const session = this.el.renderer.xr.getSession();
@@ -2133,7 +2135,7 @@ AFRAME.registerComponent('ability-test', {
       const touching = contactDistance <= 0.10;
       const gripping = climbing && climbing.hands.some(hand => hand.el === sample.el && hand.grabbing);
       if (contactDistance > 0.18) sample.armed = true;
-      if (sample.ready && !gripping) {
+      if (sample.ready && !gripping && !(this.el.components['combat-system'] && this.el.components['combat-system'].on)) {
         // Apply today's parent transform to the previous local sample, excluding
         // rig locomotion/snap turning from the measured physical fist movement.
         this.previousWorld.copy(sample.previous).applyMatrix4(object.parent.matrixWorld);
@@ -2167,10 +2169,10 @@ AFRAME.registerComponent('ability-test', {
     const state = holding ? 'HOLD | Stamina ' + Math.ceil(training.stamina) + '/100 (grip costs 0)' : '';
     const knifeState = this.state === 'READY' && this.cooldown > 0 ? 'RECOVERING' : this.state;
     const cutter = this.el.components['plasma-cutter'];
-    let text = 'STARTER-v2 B4 | ' + (cutter && cutter.active ?
+    let text = 'STARTER-v2 B5 | ' + (cutter && cutter.active ?
       'CUTTER ' + (cutter.owningHand || 'right').toUpperCase() + ' ' + cutter.state + (cutter.ignited ? ' ON' : ' OFF') +
       (cutter.guiding ? ' | TETHER -2/s' : '') +
-      (cutter.state !== 'HELD' ? ' | ' + cutter.root.position.distanceTo(cutter.origin).toFixed(1) + 'm' : '') : 'KNIFE ' + knifeState);
+      (cutter.state !== 'HELD' ? ' | ' + cutter.root.position.distanceTo(cutter.origin).toFixed(1) + 'm' : '') : (this.el.components['combat-system'] && this.el.components['combat-system'].on ? 'COMBAT ' + this.el.components['combat-system'].shortStatus() : 'KNIFE ' + knifeState));
     text += ' | STA ' + Math.ceil(training.stamina) + '%';
     if (state) text += '\n' + state;
     if (this.clock < this.feedbackUntil) text += '\n' + this.lastHit;
@@ -2608,6 +2610,8 @@ AFRAME.registerComponent('plasma-cutter', {
   toggleEquip: function () {
     const fx = this.feedback();
     if (!fx || document.hidden) return;
+    const cbt = this.el.components['combat-system'];
+    if (cbt && cbt.on) { this.message('Combat character active - pick CLASSIC in the pause menu to use the cutter'); return; }
     fx.unlockAudio();
     if (this.state !== 'HELD') { this.message('Retrieve first: double-tap trigger (desktop G)'); return; }
     if (fx.state !== 'READY' || fx.cooldown > 0 || this.cooldown > 0) {
@@ -3505,7 +3509,8 @@ AFRAME.registerComponent('pause-menu', {
     this.buttons = [];
     const labels = [
       ['resume', 'RESUME'], ['reset', 'RESET TARGETS'], ['mute', 'MUTE / UNMUTE'], ['test', 'TEST SOUND'],
-      ['down', 'VOLUME -'], ['up', 'VOLUME +'], ['help', 'CONTROLS / HELP'], ['hints', 'AIM / GRIP HINTS']
+      ['down', 'VOLUME -'], ['up', 'VOLUME +'], ['help', 'CONTROLS / HELP'], ['hints', 'AIM / GRIP HINTS'],
+      ['char', 'CHARACTER'], ['turn', 'TURN: SMOOTH']
     ];
     labels.forEach(([action, label], index) => {
       const button = document.createElement('a-plane');
@@ -3644,6 +3649,8 @@ AFRAME.registerComponent('pause-menu', {
     if (action === 'help') this.page = this.page === 'help' ? 'home' : 'help';
     if (action === 'hints') fx.toggleHints();
     if (['mute','down','up','test'].includes(action)) fx.soundAction(action);
+    if (action === 'char') { const cs = this.el.components['combat-system']; if (cs) cs.cycleChar(); }
+    if (action === 'turn') { const tv = this.el.components['training-v4']; tv.mode = tv.mode === 'smooth' ? 'snap' : 'smooth'; tv.snapReady = false; }
     if (action === 'reset') {
       this.el.components['training-v4'].placeTarget();
       fx.hp = 100; fx.resetAt = 0; fx.flashUntil = 0; fx.dummy.object3D.visible = true;
@@ -3676,6 +3683,7 @@ AFRAME.registerComponent('pause-menu', {
     });
     this.overlay.querySelector('#pause-info').textContent = info;
     this.overlay.querySelector('#pause-help').textContent = this.page === 'help' ? this.help() : '';
+    const cs = this.el.components['combat-system']; if (cs) cs.refreshMenu(this);
   },
 
   readRay: function (side) {
@@ -4035,11 +4043,451 @@ AFRAME.registerComponent('anchor-assist', {
   }
 });
 </script>
+
+<script>
+(function () {
+const mv = (n, cd, k, a, b, c) => ({n: n, cd: cd, k: k, a: a, b: b || 0, c: c || 0});
+const SETNAMES = ['BASE', 'ALT', 'AWAKEN'];
+const CHARS = [
+  {id: 'CLASSIC', role: 'B4 cutter + knife. Combat framework off.', chain: [], m2: 0, sets: []},
+  {id: 'STRIKER', role: 'Fast fists, short dashes, combo pressure.', chain: [5, 5, 7, 12], m2: 22, sets: [
+    [mv('Rush Step', 3, 'dash', 3.2, 10), mv('Flurry', 4, 'blast', 14, 0.9, 0.7), mv('Quick Bolt', 3, 'bolt', 12, 8), mv('Momentum', 12, 'buff', 5, 1.3)],
+    [mv('Sky Kick', 4, 'leap', 5.5, 2), mv('Dodge Line', 5, 'guard', 1.2), mv('Twin Bolt', 2, 'bolt', 9, 10), mv('Second Wind', 14, 'rest', 35)],
+    [mv('Overdrive Rush', 2.5, 'dash', 5, 22), mv('Hundred Fists', 3.5, 'blast', 26, 1.2, 0.8), mv('Ricochet Bolt', 3, 'bolt', 24, 12), mv('Limitless', 16, 'buff', 8, 1.6)]]},
+  {id: 'BRUISER', role: 'Slow and heavy. Big hits, big knockback.', chain: [8, 8, 10, 22], m2: 38, sets: [
+    [mv('Ground Pound', 5, 'blast', 26, 1.5, 0), mv('Charge', 5, 'dash', 2.5, 18), mv('Hurl', 4, 'bolt', 18, 6), mv('Iron Skin', 8, 'guard', 2.5)],
+    [mv('Quake', 8, 'blast', 34, 2.2, 0), mv('Bull Rush', 7, 'dash', 4, 24), mv('Rubble Toss', 6, 'bolt', 28, 7), mv('Rage', 14, 'buff', 6, 1.4)],
+    [mv('Titan Slam', 6, 'blast', 55, 3, 0), mv('Unstoppable', 6, 'dash', 5.5, 35), mv('Meteor Fist', 5, 'bolt', 45, 9), mv('Colossus', 18, 'buff', 10, 1.7)]]},
+  {id: 'TETHER', role: 'Telekinetic ranged control. Pull/depth layer comes later.', chain: [5, 5, 6, 10], m2: 18, sets: [
+    [mv('Psy Bolt', 2.5, 'bolt', 14, 10), mv('Force Push', 4, 'blast', 12, 1.3, 1), mv('Lift Hop', 5, 'leap', 6, 0.5), mv('Mind Focus', 12, 'rest', 30)],
+    [mv('Tether Lash', 4, 'bolt', 20, 14), mv('Gravity Well', 7, 'blast', 18, 2, 2), mv('Float Dash', 4, 'dash', 3.5, 8), mv('Barrier', 8, 'guard', 2)],
+    [mv('Piercing Beam', 3, 'bolt', 40, 18), mv('Crush', 5, 'blast', 35, 2.5, 1.5), mv('Skyward', 4, 'leap', 8, 1), mv('Dominion', 16, 'buff', 9, 1.6)]]},
+  {id: 'WARDEN', role: 'Defense and zone control. Guards and area bursts.', chain: [6, 6, 8, 14], m2: 26, sets: [
+    [mv('Shield Bash', 3.5, 'blast', 16, 1, 0.8), mv('Bulwark', 7, 'guard', 2.5), mv('Ward Pulse', 5, 'blast', 12, 2.4, 0), mv('Rally', 12, 'rest', 40)],
+    [mv('Lance Throw', 4, 'bolt', 22, 11), mv('Fortify', 10, 'buff', 6, 1.25), mv('Sentinel Step', 4, 'dash', 2.8, 12), mv('Aegis', 11, 'guard', 3.5)],
+    [mv('Judgement', 6, 'blast', 48, 2.8, 0), mv('Sanctuary', 14, 'rest', 70), mv('Halberd Arc', 3.5, 'blast', 34, 1.6, 1.2), mv('Citadel', 18, 'buff', 10, 1.5)]]},
+  {id: 'PHANTOM', role: 'Mobility and hit-and-run. Fragile, fast.', chain: [4, 4, 6, 11], m2: 20, sets: [
+    [mv('Blink', 3, 'dash', 4, 0), mv('Shadow Cut', 3, 'blast', 15, 0.8, 0.7), mv('Needle', 2, 'bolt', 10, 12), mv('Vanish', 6, 'guard', 1.2)],
+    [mv('Backflip', 4, 'leap', 5, -2.5), mv('Afterimage', 4, 'dash', 3, 14), mv('Kunai', 3, 'bolt', 16, 13), mv('Haste', 12, 'buff', 6, 1.3)],
+    [mv('Phantom Rush', 3, 'dash', 6, 28), mv('Death Blossom', 4.5, 'blast', 38, 2, 0), mv('Piercing Needles', 3, 'bolt', 32, 15), mv('Eclipse', 16, 'buff', 9, 1.7)]]}
+];
+function describe(m) {
+  if (m.k === 'bolt') return 'Bolt ' + m.a + ' dmg, ' + m.b + 'm';
+  if (m.k === 'blast') return 'Burst ' + m.a + ' dmg, r' + m.b + 'm';
+  if (m.k === 'dash') return 'Dash ' + m.a + 'm' + (m.b ? ', ' + m.b + ' dmg' : '');
+  if (m.k === 'leap') return m.b < 0 ? 'Leap back, up ' + m.a : 'Leap up ' + m.a;
+  if (m.k === 'guard') return 'Guard ' + m.a + 's (placeholder)';
+  if (m.k === 'buff') return 'Damage x' + m.b + ' for ' + m.a + 's';
+  return 'Restore ' + m.a + ' stamina';
+}
+
+AFRAME.registerComponent('combat-system', {
+  init: function () {
+    this.on = false; this.charIndex = 0; this.setIndex = 0; this.sel = 0;
+    this.clock = 0; this.cd = {}; this.chain = 0; this.chainUntil = 0;
+    this.m1Next = 0; this.m2Next = 0; this.heavyAt = 0;
+    this.meter = 0; this.awakened = false;
+    this.guardUntil = 0; this.buffUntil = 0; this.buffMul = 1; this.dash = null;
+    this.hudAt = 0; this.lastWrist = ''; this.lastPanel = '';
+    this.view = document.querySelector('#view'); this.rig = document.querySelector('#rig');
+    this.left = document.querySelector('#left'); this.right = document.querySelector('#right');
+    const hand = () => ({prev: new THREE.Vector3(), ready: false, nextHit: 0, down: false, pressAt: 0, pressGrab: false});
+    this.hs = {left: hand(), right: hand()};
+    ['head', 'flat', 'o', 'dir', 'p', 'center', 'orbC'].forEach(k => { this[k] = new THREE.Vector3(); });
+    this.q = new THREE.Quaternion(); this.ray = new THREE.Ray();
+    this.sphere = new THREE.Sphere(new THREE.Vector3(), 0.3); this.box = new THREE.Box3();
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+    this.beam = new THREE.Line(geo, new THREE.LineBasicMaterial({color: 0x9be7ff, transparent: true, opacity: 1}));
+    this.beam.frustumCulled = false; this.beam.visible = false; this.beamLife = 0;
+    this.el.object3D.add(this.beam);
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 32),
+      new THREE.MeshBasicMaterial({color: 0xffd166, transparent: true, opacity: 1, side: THREE.DoubleSide, depthWrite: false}));
+    this.ring.rotation.x = -Math.PI / 2; this.ring.visible = false; this.ringLife = 0; this.ringDur = 0.3;
+    this.el.object3D.add(this.ring);
+
+    this.wrist = document.createElement('a-text');
+    this.wrist.setAttribute('position', '0 0.07 0.05'); this.wrist.setAttribute('rotation', '-70 0 0');
+    this.wrist.setAttribute('width', 0.36); this.wrist.setAttribute('anchor', 'center');
+    this.wrist.setAttribute('align', 'left'); this.wrist.setAttribute('color', '#ffe9a8');
+    this.right.appendChild(this.wrist); this.wrist.object3D.visible = false;
+
+    const style = document.createElement('style');
+    style.textContent = '#combat-panel{position:fixed;right:8px;top:52px;z-index:17;width:172px;background:#101a29e6;color:#fff;border:1px solid #6597b4;border-radius:8px;padding:6px;font:10px Arial,sans-serif;display:none;touch-action:none;user-select:none;-webkit-user-select:none}' +
+      'body.combat-on:not(.immersive):not(.game-paused) #combat-panel{display:block}' +
+      '#cp-head{white-space:pre-line;line-height:1.3}#cp-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}' +
+      '#cp-grid button{min-height:34px;font:bold 9px Arial,sans-serif;background:#294c69;color:#fff;border:1px solid #6c9fbd;border-radius:6px;padding:2px;touch-action:none}' +
+      '#cp-grid button.sel{border-color:#ffe18a;background:#6a5a22}#cp-grid button.cool{opacity:.45}';
+    document.head.appendChild(style);
+    const panel = document.createElement('div'); panel.id = 'combat-panel';
+    panel.innerHTML = '<div id="cp-head"></div><div id="cp-grid"></div>';
+    document.body.appendChild(panel);
+    this.panel = panel; this.btn = {};
+    [['m1', 'M1 PUNCH'], ['m2', 'M2 HEAVY'], ['mv0', '1'], ['mv1', '2'], ['mv2', '3'], ['mv3', '4'], ['set', 'SET'], ['menu', 'MENU']].forEach(def => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = def[1];
+      b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); this.panelAction(def[0]); });
+      panel.querySelector('#cp-grid').appendChild(b); this.btn[def[0]] = b;
+    });
+
+    ['left', 'right'].forEach(side => {
+      const el = this[side], h = this.hs[side];
+      el.addEventListener('triggerdown', () => { if (this.readyVR()) this.useMove(this.sel, side); });
+      el.addEventListener('gripdown', () => { h.down = true; h.pressAt = this.clock; h.pressGrab = false; });
+      el.addEventListener('gripup', () => {
+        if (!h.down) return; h.down = false;
+        if (!this.readyVR() || h.pressGrab || this.clock - h.pressAt > 0.35) return;
+        this.cycleMove(side === 'right' ? 1 : -1);
+      });
+    });
+    this.left.addEventListener('xbuttondown', () => { if (this.readyVR()) this.heavy(); });
+    this.left.addEventListener('ybuttondown', () => { if (this.readyVR()) this.cycleSet(); });
+
+    window.addEventListener('keydown', e => {
+      if (!this.on || this.vr() || e.repeat || this.paused() || document.hidden) return;
+      if (e.target.closest && e.target.closest('input,textarea,[contenteditable],button')) return;
+      const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
+      if (n >= 0) { e.preventDefault(); this.useMove(n, 'right'); }
+      else if (e.code === 'KeyQ') { e.preventDefault(); this.cycleSet(); }
+      else if (e.code === 'KeyR') { e.preventDefault(); this.heavy(); }
+    });
+    window.addEventListener('contextmenu', e => { if (this.on && e.target.tagName === 'CANVAS') e.preventDefault(); });
+    window.addEventListener('mousedown', e => {
+      if (this.on && !this.vr() && e.button === 2 && e.target.tagName === 'CANVAS' && !this.paused()) this.heavy();
+    });
+    ['enter-vr', 'exit-vr'].forEach(n => this.el.addEventListener(n, () => {
+      this.dash = null; this.heavyAt = 0; ['left', 'right'].forEach(s => { this.hs[s].ready = false; this.hs[s].down = false; });
+    }));
+  },
+
+  tr: function () { return this.el.components['training-v4']; },
+  fx: function () { return this.el.components['ability-test']; },
+  vr: function () { return this.el.is('vr-mode'); },
+  paused: function () { const p = this.el.components['pause-menu']; return !!(p && p.opened); },
+  readyVR: function () { return this.on && this.vr() && !this.paused() && !document.hidden; },
+  moves: function () { const c = CHARS[this.charIndex]; return c.sets.length ? c.sets[this.setIndex] : []; },
+  mul: function () { return (this.clock < this.buffUntil ? this.buffMul : 1) * (this.awakened ? 1.25 : 1); },
+  msg: function (t) { const f = this.fx(); if (f) { f.lastHit = t; f.feedbackUntil = f.clock + 1.5; } },
+
+  headFlat: function () {
+    this.rig.object3D.updateWorldMatrix(true, true);
+    this.view.object3D.getWorldPosition(this.head);
+    this.view.object3D.getWorldQuaternion(this.q);
+    this.flat.set(0, 0, -1).applyQuaternion(this.q); this.flat.y = 0;
+    if (this.flat.lengthSq() < 0.01) this.flat.set(0, 0, -1);
+    this.flat.normalize();
+  },
+
+  aim: function (side) {
+    this.headFlat();
+    if (this.vr() && this.fx().readAim(this.o, this.dir, side)) return;
+    this.o.copy(this.head);
+    this.view.object3D.getWorldQuaternion(this.q);
+    this.dir.set(0, 0, -1).applyQuaternion(this.q).normalize();
+  },
+
+  orbAlive: function () { const t = this.tr(); return t.hp > 0 && !t.resetAt; },
+  dummyAlive: function () { return this.fx().hp > 0; },
+  orbCenter: function () { this.tr().target.object3D.getWorldPosition(this.orbC); return this.orbC; },
+  dist: function (kind, p) {
+    return kind === 'orb' ? p.distanceTo(this.orbCenter()) - 0.18 : this.fx().targetBox.distanceToPoint(p);
+  },
+
+  gain: function (amount) { if (!this.awakened) this.meter = Math.min(100, this.meter + amount * 0.6); },
+
+  hurt: function (kind, dmg, p, src) {
+    const amount = Math.max(1, Math.round(dmg * this.mul()));
+    if (kind === 'orb') this.tr().damage(amount, src === 'PLASMA' ? 'plasma' : 'punch');
+    else this.fx().damageDummy(amount, src, p.clone());
+    this.gain(amount);
+  },
+
+  strike: function (dmg, p, reach, src) {
+    let n = 0;
+    if (this.orbAlive() && this.dist('orb', p) <= reach) { this.hurt('orb', dmg, p, src); n++; }
+    if (this.dummyAlive() && this.dist('dummy', p) <= reach) { this.hurt('dummy', dmg, p, src); n++; }
+    return n;
+  },
+
+  showRing: function (x, y, z, radius, color) {
+    this.ring.position.set(x, y, z); this.ring.scale.setScalar(Math.max(0.1, radius));
+    this.ring.material.color.setHex(color); this.ring.material.opacity = 1;
+    this.ring.visible = true; this.ringLife = this.ringDur = 0.3;
+  },
+
+  chainIndex: function () { if (this.clock > this.chainUntil) this.chain = 0; return this.chain; },
+
+  chainHit: function (p, reach, scale) {
+    const ch = CHARS[this.charIndex], idx = this.chainIndex();
+    const n = this.strike(ch.chain[idx] * scale, p, reach, 'PUNCH');
+    if (!n) return false;
+    this.chain = (idx + 1) % 4; this.chainUntil = this.clock + 1.1;
+    if (idx === 3) {
+      this.showRing(p.x, p.y, p.z, 0.9, 0xffd166); this.fx().hitFeedback('plasma', p);
+      this.msg('FINISHER! ' + ch.id);
+    } else this.msg('HIT ' + (idx + 1) + '/4');
+    return true;
+  },
+
+  m1Desktop: function () {
+    if (!this.on || this.vr() || this.paused() || this.clock < this.m1Next) return;
+    this.m1Next = this.clock + 0.3;
+    this.headFlat();
+    this.view.object3D.getWorldQuaternion(this.q);
+    this.dir.set(0, 0, -1).applyQuaternion(this.q).normalize();
+    this.p.copy(this.head).addScaledVector(this.dir, 1.0);
+    this.chainHit(this.p, 0.85, 1);
+  },
+
+  heavy: function () {
+    if (!this.on || this.paused() || this.heavyAt || this.clock < this.m2Next) return;
+    this.m2Next = this.clock + 1.6; this.heavyAt = this.clock + 0.28;
+    this.msg('HEAVY...');
+  },
+
+  resolveHeavy: function () {
+    const ch = CHARS[this.charIndex];
+    this.headFlat();
+    this.center.copy(this.head).addScaledVector(this.flat, 0.85); this.center.y = this.head.y - 0.3;
+    const n = this.strike(ch.m2, this.center, 0.9, 'PUNCH');
+    this.showRing(this.center.x, this.rig.object3D.position.y + 0.05, this.center.z, 0.9, 0xff8a50);
+    this.msg(n ? 'HEAVY HIT -' + Math.round(ch.m2 * this.mul()) : 'HEAVY MISSED');
+  },
+
+  cycleMove: function (dir) {
+    if (!this.on) return;
+    this.sel = (this.sel + dir + 4) % 4;
+    const m = this.moves()[this.sel]; this.msg('MOVE ' + (this.sel + 1) + ': ' + m.n);
+  },
+
+  cycleSet: function () {
+    if (!this.on) return;
+    if (this.awakened) { this.endAwaken(); return; }
+    if (this.setIndex === 0) this.setIndex = 1;
+    else if (this.meter >= 100) { this.setIndex = 2; this.awakened = true; this.awakeLeft = 20; this.headFlat();
+      this.showRing(this.head.x, this.rig.object3D.position.y + 0.05, this.head.z, 1.6, 0xffd166); this.msg('AWAKENED! 20s'); this.fx().hitFeedback('plasma', this.head); return; }
+    else this.setIndex = 0;
+    this.msg('MOVESET: ' + SETNAMES[this.setIndex]);
+  },
+
+  endAwaken: function () { this.awakened = false; this.meter = 0; this.setIndex = 0; this.msg('AWAKENING ENDED - BASE'); },
+
+  useMove: function (i, side) {
+    if (!this.on || this.paused() || document.hidden) return;
+    const m = this.moves()[i]; if (!m) return;
+    const key = this.setIndex + '-' + i, left = (this.cd[key] || 0) - this.clock;
+    this.sel = i;
+    if (left > 0) { this.msg(m.n + ' cooldown ' + left.toFixed(1) + 's'); return; }
+    const cl = this.el.components['ledge-climb'];
+    if ((m.k === 'dash' || m.k === 'leap') && cl && cl.hands.some(h => h.grabbing)) { this.msg('Release your hold first'); return; }
+    this.cd[key] = this.clock + m.cd * (this.awakened ? 0.7 : 1);
+    this.msg(m.n.toUpperCase());
+    const t = this.tr();
+    if (m.k === 'bolt') this.fireBolt(m, side);
+    else if (m.k === 'blast') {
+      this.headFlat(); this.center.copy(this.head).addScaledVector(this.flat, m.c); this.center.y = this.head.y - 0.35;
+      this.strike(m.a, this.center, m.b, 'PLASMA');
+      this.showRing(this.center.x, this.rig.object3D.position.y + 0.05, this.center.z, m.b, 0x55ddff);
+    } else if (m.k === 'dash') {
+      this.headFlat(); const dur = 0.14 + m.a * 0.03;
+      this.dash = {vx: this.flat.x * m.a / dur, vz: this.flat.z * m.a / dur, t: dur, dmg: m.b};
+      this.showRing(this.head.x, this.rig.object3D.position.y + 0.05, this.head.z, 0.5, 0xb6ff8a);
+    } else if (m.k === 'leap') {
+      this.headFlat(); t.velocityY = m.a; t.grounded = false;
+      t.launchVX = this.flat.x * m.b * 1.5; t.launchVZ = this.flat.z * m.b * 1.5; t.launchTime = 0.45;
+      t.takeoffSpeed = t.walkSpeeds[t.walkIndex];
+      if (!this.vr()) t.jumpsUsed = Math.max(1, t.jumpsUsed || 0);
+    } else if (m.k === 'guard') {
+      this.guardUntil = this.clock + m.a; this.headFlat();
+      this.showRing(this.head.x, this.rig.object3D.position.y + 0.05, this.head.z, 0.8, 0x6fa8ff);
+    } else if (m.k === 'buff') { this.buffUntil = this.clock + m.a; this.buffMul = m.b; }
+    else if (m.k === 'rest') t.stamina = Math.min(100, t.stamina + m.a);
+  },
+
+  fireBolt: function (m, side) {
+    this.aim(side);
+    const f = this.fx(), t = this.tr();
+    const end = Math.min(m.b, f.blockingDistance(this.o, this.dir, m.b, t));
+    let best = Infinity, kind = null;
+    this.ray.set(this.o, this.dir);
+    if (this.orbAlive()) {
+      this.sphere.center.copy(this.orbCenter()); this.sphere.radius = 0.32;
+      const h = this.ray.intersectSphere(this.sphere, this.p);
+      if (h) { const d = this.o.distanceTo(h); if (d <= end && d < best) { best = d; kind = 'orb'; } }
+    }
+    if (this.dummyAlive()) {
+      this.box.copy(f.targetBox).expandByScalar(0.12);
+      const h = this.ray.intersectBox(this.box, this.p);
+      if (h) { const d = this.o.distanceTo(h); if (d <= end && d < best) { best = d; kind = 'dummy'; } }
+    }
+    const stop = kind ? best : end;
+    this.p.copy(this.o).addScaledVector(this.dir, stop);
+    const a = this.beam.geometry.attributes.position;
+    a.setXYZ(0, this.o.x, this.o.y, this.o.z); a.setXYZ(1, this.p.x, this.p.y, this.p.z); a.needsUpdate = true;
+    this.beam.material.opacity = 1; this.beam.visible = true; this.beamLife = 0.14;
+    if (kind) this.hurt(kind, m.a, this.p.clone(), 'PLASMA');
+  },
+
+  stowCutter: function () {
+    const c = this.el.components['plasma-cutter'], f = this.fx();
+    if (c) { c.cancel(); c.active = false; c.ignited = false; c.bladeAmount = 0; c.clearTrigger(); c.stopHum(); }
+    if (f) f.cancelKnife();
+  },
+
+  cycleChar: function () {
+    this.charIndex = (this.charIndex + 1) % CHARS.length;
+    this.on = this.charIndex > 0;
+    this.setIndex = 0; this.sel = 0; this.cd = {}; this.chain = 0; this.meter = 0; this.awakened = false;
+    this.dash = null; this.heavyAt = 0; this.guardUntil = 0; this.buffUntil = 0; this.lastWrist = ''; this.lastPanel = '';
+    document.body.classList.toggle('combat-on', this.on);
+    if (this.on) this.stowCutter();
+    const pm = this.el.components['pause-menu']; if (pm) pm.render();
+  },
+
+  panelAction: function (id) {
+    if (id === 'menu') { const pm = this.el.components['pause-menu']; if (pm) pm.toggle(); return; }
+    if (!this.on || this.paused()) return;
+    if (id === 'm1') this.m1Desktop();
+    else if (id === 'm2') this.heavy();
+    else if (id === 'set') this.cycleSet();
+    else if (id.indexOf('mv') === 0) this.useMove(parseInt(id.slice(2), 10), 'right');
+  },
+
+  shortStatus: function () {
+    const ch = CHARS[this.charIndex], m = this.moves()[this.sel];
+    let s = ch.id + ' ' + SETNAMES[this.setIndex] + ' | ' + (this.sel + 1) + ' ' + (m ? m.n : '');
+    if (this.clock <= this.chainUntil && this.chain > 0) s += ' | COMBO ' + this.chain;
+    s += this.awakened ? ' | AWAKE ' + Math.ceil(this.awakeLeft) + 's' : ' | AWK ' + Math.floor(this.meter) + '%';
+    if (this.clock < this.guardUntil) s += ' | GUARD';
+    if (this.clock < this.buffUntil) s += ' | BUFF';
+    return s;
+  },
+
+  ensureMenu: function () {
+    if (this.menuReady) return;
+    const pm = this.el.components['pause-menu']; if (!pm || !pm.menu) return;
+    this.menuReady = true;
+    const panel = document.createElement('a-entity');
+    panel.setAttribute('position', '1.95 0 0'); panel.setAttribute('rotation', '0 -22 0');
+    const bg = document.createElement('a-plane');
+    bg.setAttribute('width', 2.0); bg.setAttribute('height', 1.9);
+    bg.setAttribute('material', 'shader: flat; color: #101f30; opacity: 0.97');
+    panel.appendChild(bg);
+    this.pvText = document.createElement('a-text');
+    this.pvText.setAttribute('position', '-0.95 0.88 0.02'); this.pvText.setAttribute('anchor', 'left');
+    this.pvText.setAttribute('baseline', 'top'); this.pvText.setAttribute('align', 'left');
+    this.pvText.setAttribute('width', 1.9); this.pvText.setAttribute('color', '#e4f4ff');
+    panel.appendChild(this.pvText); pm.menu.appendChild(panel); this.pvPanel = panel;
+    pm.render();
+  },
+
+  previewText: function () {
+    const ch = CHARS[this.charIndex], L = [];
+    if (this.charIndex === 0) {
+      L.push('CLASSIC (B4 cutter + knife)', ch.role, 'Press CHARACTER to try a combat type:', CHARS.slice(1).map(c => c.id).join(', '));
+    } else {
+      L.push('COMBAT ' + this.charIndex + '/5: ' + ch.id, ch.role, 'M1 chain ' + ch.chain.join('/') + ' | M2 heavy ' + ch.m2);
+      ch.sets.forEach((set, si) => {
+        L.push(SETNAMES[si] + (si === 2 ? ' (needs full meter)' : ''));
+        set.forEach((m, i) => L.push((i + 1) + ' ' + m.n + ': ' + describe(m) + ' (' + m.cd + 's)'));
+      });
+    }
+    L.push('VR: Trigger move | Grip tap cycle | Y set | X heavy', 'Desktop: 1-4 move | Q set | R/right-click heavy');
+    return L.join('\n');
+  },
+
+  refreshMenu: function (pm) {
+    const txt = this.previewText(), ch = CHARS[this.charIndex];
+    if (this.pvText) this.pvText.setAttribute('value', txt);
+    if (this.pvPanel) this.pvPanel.object3D.visible = pm.page !== 'help';
+    const cl = 'CHARACTER: ' + ch.id, tl = 'TURN: ' + (this.tr().mode === 'snap' ? 'SNAP' : 'SMOOTH');
+    pm.buttons.forEach(b => {
+      if (b.action === 'char') b.label.setAttribute('value', cl);
+      if (b.action === 'turn') b.label.setAttribute('value', tl);
+    });
+    pm.overlay.querySelectorAll('#pause-actions button').forEach(b => {
+      if (b.textContent.indexOf('CHARACTER') === 0) b.textContent = cl;
+      else if (b.textContent.indexOf('TURN') === 0) b.textContent = tl;
+    });
+    let pre = pm.overlay.querySelector('#combat-preview');
+    if (!pre) {
+      pre = document.createElement('pre'); pre.id = 'combat-preview';
+      pre.style.cssText = 'white-space:pre-wrap;font:12px/1.4 Arial,sans-serif;margin-top:10px';
+      pm.overlay.querySelector('section').appendChild(pre);
+    }
+    pre.textContent = pm.page === 'help' ? '' : txt;
+  },
+
+  refreshHud: function () {
+    const ch = CHARS[this.charIndex], ms = this.moves();
+    const wl = [ch.id + ' ' + SETNAMES[this.setIndex] + (this.awakened ? ' ' + Math.ceil(this.awakeLeft) + 's' : ' AWK ' + Math.floor(this.meter) + '%')];
+    ms.forEach((m, i) => {
+      const left = (this.cd[this.setIndex + '-' + i] || 0) - this.clock;
+      wl.push((i === this.sel ? '>' : ' ') + (i + 1) + ' ' + m.n + (left > 0 ? ' ' + left.toFixed(1) : ''));
+    });
+    const w = wl.join('\n');
+    if (w !== this.lastWrist) { this.lastWrist = w; this.wrist.setAttribute('value', w); }
+    const head = ch.id + ' | ' + SETNAMES[this.setIndex] + ' | AWK ' + (this.awakened ? Math.ceil(this.awakeLeft) + 's' : Math.floor(this.meter) + '%') +
+      (this.clock <= this.chainUntil && this.chain > 0 ? ' | COMBO ' + this.chain : '');
+    const sig = head + '|' + ms.map((m, i) => (this.cd[this.setIndex + '-' + i] || 0) > this.clock ? 1 : 0).join('') + this.sel;
+    if (sig !== this.lastPanel) {
+      this.lastPanel = sig;
+      this.panel.querySelector('#cp-head').textContent = head;
+      ms.forEach((m, i) => {
+        const b = this.btn['mv' + i], cool = (this.cd[this.setIndex + '-' + i] || 0) > this.clock;
+        b.textContent = (i + 1) + ' ' + m.n; b.classList.toggle('sel', i === this.sel); b.classList.toggle('cool', cool);
+      });
+      this.btn.set.textContent = 'SET: ' + SETNAMES[this.setIndex];
+    }
+  },
+
+  tick: function (time, delta) {
+    this.ensureMenu();
+    if (!delta || delta > 100 || document.hidden || this.paused()) return;
+    const dt = delta / 1000; this.clock += dt;
+    const vr = this.vr();
+    this.wrist.object3D.visible = this.on && vr;
+    if (!this.on) return;
+    if (this.beamLife > 0) { this.beamLife -= dt; this.beam.material.opacity = Math.max(0, this.beamLife / 0.14); if (this.beamLife <= 0) this.beam.visible = false; }
+    if (this.ringLife > 0) { this.ringLife -= dt; this.ring.material.opacity = Math.max(0, this.ringLife / this.ringDur); if (this.ringLife <= 0) this.ring.visible = false; }
+    if (this.awakened) { this.awakeLeft -= dt; this.meter = Math.max(0, this.awakeLeft * 5); if (this.awakeLeft <= 0) this.endAwaken(); }
+    if (this.dash) {
+      const step = Math.min(dt, this.dash.t);
+      this.rig.object3D.position.x += this.dash.vx * step; this.rig.object3D.position.z += this.dash.vz * step;
+      this.dash.t -= step;
+      if (this.dash.t <= 0) {
+        const dmg = this.dash.dmg; this.dash = null;
+        if (dmg > 0) { this.headFlat(); this.center.copy(this.head).addScaledVector(this.flat, 0.8); this.center.y = this.head.y - 0.35; this.strike(dmg, this.center, 0.9, 'PUNCH'); }
+      }
+    }
+    if (this.heavyAt && this.clock >= this.heavyAt) { this.heavyAt = 0; this.resolveHeavy(); }
+
+    const tr = this.tr(), cl = this.el.components['ledge-climb'];
+    ['left', 'right'].forEach(side => {
+      const hs = this.hs[side], el = this[side];
+      const th = tr.hands.find(h => h.el === el), ch = cl && cl.hands.find(h => h.el === el);
+      const grabbing = !!(ch && ch.grabbing);
+      if (hs.down && grabbing) hs.pressGrab = true;
+      if (!vr || !th || !th.connected || grabbing) { hs.ready = false; return; }
+      el.object3D.getWorldPosition(this.p);
+      const local = el.object3D.position;
+      if (!hs.ready) { hs.prev.copy(local); hs.ready = true; return; }
+      const speed = local.distanceTo(hs.prev) / dt; hs.prev.copy(local);
+      if (speed >= 0.7 && this.clock >= hs.nextHit) {
+        if (this.chainHit(this.p, 0.30, Math.min(1.4, 0.8 + speed * 0.15))) hs.nextHit = this.clock + 0.22;
+      }
+    });
+    this.hudAt -= dt;
+    if (this.hudAt <= 0) { this.hudAt = 0.15; this.refreshHud(); }
+  }
+});
+})();
+</script>
 </head>
 
 <body>
 
-<div id="hud">Loading Starter-v2 B4...</div>
+<div id="hud">Loading Starter-v2 B5...</div>
 <div id="crosshair">+</div>
 
 <a-scene
@@ -4054,6 +4502,7 @@ AFRAME.registerComponent('anchor-assist', {
   anchor-assist
   jump-readout
   ascent-run
+  combat-system
   background="color: #182333">
 
   <a-light
@@ -4161,7 +4610,7 @@ AFRAME.registerComponent('anchor-assist', {
     align="center"
     width="4"
     color="white"
-    value="STARTER-v2\nBASELINE 4 - ANCHOR">
+    value="STARTER-v2\nBASELINE 5 - COMBAT">
   </a-text>
 
   <!-- Practice target -->
